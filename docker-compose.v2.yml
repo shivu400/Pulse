@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  api:
+    build: 
+      context: ./backend_v2
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://pulse_admin:secret@db:5432/pulse_enterprise
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=enterprise_secret_key_change_in_production
+    depends_on:
+      - db
+      - redis
+    restart: always
+
+  worker:
+    build:
+      context: ./backend_v2
+    command: celery -A worker.tasks worker --loglevel=info --concurrency=4
+    environment:
+      - DATABASE_URL=postgresql://pulse_admin:secret@db:5432/pulse_enterprise
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    deploy:
+      mode: replicated
+      replicas: 3 # Horizontally scaling the workers
+    restart: always
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redis_data:/data
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: pulse_admin
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: pulse_enterprise
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse_admin"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  redis_data:
